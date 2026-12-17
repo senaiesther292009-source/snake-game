@@ -19,7 +19,11 @@ st.caption("Controle com o ponteiro do mouse no desktop ou touch na tela no mobi
 
 col1, col2, col3 = st.columns(3)
 with col1:
-    st.metric("Placar Atual", st.session_state.last_score if st.session_state.game_over_reported else 0, label_visibility="visible")
+    st.metric(
+        "Placar Atual",
+        st.session_state.last_score if st.session_state.game_over_reported else 0,
+        label_visibility="visible",
+    )
 with col2:
     st.metric("Recorde da Sessão", st.session_state.best_score)
 with col3:
@@ -60,12 +64,12 @@ GAME_HTML = """
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: #0f172a;
-    border: 1px solid #1e293b;
+    background: #0f291e;
+    border: 1px solid #1f5138;
     border-radius: 12px;
     padding: 10px 16px;
     margin-bottom: 10px;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.28);
   }
   .hud-item {
     display: flex;
@@ -76,15 +80,15 @@ GAME_HTML = """
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: #94a3b8;
+    color: #a7f3d0;
   }
   .hud-value {
     font-size: 20px;
-    font-weight: 700;
-    color: #4ade80;
+    font-weight: 800;
+    color: #ffffff;
   }
   .hud-value.speed {
-    color: #38bdf8;
+    color: #fde047;
     font-size: 16px;
     line-height: 24px;
   }
@@ -95,9 +99,9 @@ GAME_HTML = """
     aspect-ratio: 1 / 1;
     border-radius: 14px;
     overflow: hidden;
-    border: 2px solid #1e293b;
-    background: #090d16;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.4);
+    border: 3px solid #166534;
+    background: #15803d;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.38);
   }
   canvas {
     width: 100%;
@@ -108,7 +112,7 @@ GAME_HTML = """
   .overlay {
     position: absolute;
     inset: 0;
-    background: rgba(2, 6, 23, 0.84);
+    background: rgba(5, 28, 16, 0.86);
     backdrop-filter: blur(4px);
     display: none;
     flex-direction: column;
@@ -124,23 +128,24 @@ GAME_HTML = """
   .overlay h2 {
     margin: 0;
     font-size: 28px;
-    color: #f87171;
-    letter-spacing: 0.02em;
+    color: #ff5252;
+    letter-spacing: 0.03em;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.5);
   }
   .final-score-box {
-    background: #0f172a;
-    border: 1px solid #334155;
+    background: #0d2b1c;
+    border: 1px solid #22c55e;
     border-radius: 12px;
     padding: 12px 24px;
   }
   .final-score-label {
     font-size: 12px;
-    color: #94a3b8;
+    color: #bbf7d0;
     text-transform: uppercase;
   }
   .final-score-num {
     font-size: 36px;
-    font-weight: 800;
+    font-weight: 900;
     color: #4ade80;
   }
   .btn-restart {
@@ -150,7 +155,7 @@ GAME_HTML = """
     border-radius: 10px;
     padding: 12px 24px;
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 800;
     cursor: pointer;
     transition: transform 0.12s ease, background 0.15s ease;
   }
@@ -164,7 +169,7 @@ GAME_HTML = """
   .hint {
     margin-top: 8px;
     font-size: 12px;
-    color: #94a3b8;
+    color: #cbd5e1;
     text-align: center;
   }
 </style>
@@ -214,18 +219,18 @@ GAME_HTML = """
   const GRID_SIZE = 24;
   const TILE_SIZE = canvas.width / GRID_SIZE;
 
-  // Velocidade inicial baixa (ms por passo — quanto maior, mais lento)
   const INITIAL_STEP_MS = 210;
   const MIN_STEP_MS = 65;
   const SPEED_STEP_REDUCTION = 6;
 
+  // Frutas com cores vivas e bem definidas
   const FRUITS = [
-    { emoji: "🍎", name: "Maçã", color: "#ef4444" },
-    { emoji: "🍌", name: "Banana", color: "#eab308" },
-    { emoji: "🍓", name: "Morango", color: "#f43f5e" },
-    { emoji: "🍇", name: "Uva", color: "#a855f7" },
-    { emoji: "🍊", name: "Laranja", color: "#f97316" },
-    { emoji: "🍉", name: "Melancia", color: "#22c55e" },
+    { id: "apple",      emoji: "🍎", name: "Maçã",     aura: "rgba(255, 59, 48, 0.35)"  },
+    { id: "banana",     emoji: "🍌", name: "Banana",   aura: "rgba(255, 221, 0, 0.35)"  },
+    { id: "strawberry", emoji: "🍓", name: "Morango",  aura: "rgba(255, 23, 68, 0.35)"  },
+    { id: "grape",      emoji: "🍇", name: "Uva",      aura: "rgba(170, 0, 255, 0.35)"  },
+    { id: "orange",     emoji: "🍊", name: "Laranja",  aura: "rgba(255, 109, 0, 0.35)"  },
+    { id: "watermelon", emoji: "🍉", name: "Melancia", aura: "rgba(0, 230, 118, 0.35)"  },
   ];
 
   const DIRS = {
@@ -244,10 +249,10 @@ GAME_HTML = """
   let stepIntervalMs = INITIAL_STEP_MS;
   let lastStepTime = 0;
   let isGameOver = false;
-  let pointerPos = null; // coordenadas no canvas { x, y }
+  let pointerPos = null;
 
-  function pickRandomFruitType(excludeName = null) {
-    const candidates = FRUITS.filter(f => f.name !== excludeName);
+  function pickRandomFruitType(excludeId = null) {
+    const candidates = FRUITS.filter(f => f.id !== excludeId);
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
@@ -263,7 +268,7 @@ GAME_HTML = """
     }
     if (freeCells.length === 0) return null;
     const cell = freeCells[Math.floor(Math.random() * freeCells.length)];
-    currentFruitType = pickRandomFruitType(currentFruitType?.name);
+    currentFruitType = pickRandomFruitType(currentFruitType?.id);
     fruitEl.textContent = `${currentFruitType.emoji} ${currentFruitType.name}`;
     return cell;
   }
@@ -308,10 +313,8 @@ GAME_HTML = """
     const dx = pointerPos.x - headPxX;
     const dy = pointerPos.y - headPxY;
 
-    // Evita oscilar quando o ponteiro está exatamente em cima da cabeça
     if (Math.hypot(dx, dy) < TILE_SIZE * 0.45) return;
 
-    // Ordena direções cardinais pelo alinhamento com o vetor (dx, dy)
     const candidates = [
       { key: "RIGHT", vec: DIRS.RIGHT, dot: dx },
       { key: "LEFT",  vec: DIRS.LEFT,  dot: -dx },
@@ -339,7 +342,6 @@ GAME_HTML = """
     steerTowardPointer();
   }
 
-  // Eventos de Mouse
   canvas.addEventListener("mousemove", (e) => {
     updatePointerFromClient(e.clientX, e.clientY);
   });
@@ -347,7 +349,6 @@ GAME_HTML = """
     updatePointerFromClient(e.clientX, e.clientY);
   });
 
-  // Eventos de Touch (Mobile)
   canvas.addEventListener("touchstart", (e) => {
     if (e.touches.length > 0) {
       updatePointerFromClient(e.touches[0].clientX, e.touches[0].clientY);
@@ -366,7 +367,6 @@ GAME_HTML = """
     finalScoreEl.textContent = String(score);
     overlayEl.classList.add("active");
 
-    // Notifica a janela pai (Streamlit) caso deseje capturar o placar final
     try {
       window.parent.postMessage({
         type: "SNAKE_GAME_OVER",
@@ -383,14 +383,11 @@ GAME_HTML = """
     }
 
     const head = snake[0];
-    // Arena aberta sem obstáculos nas bordas (wrap-around)
     const nextX = (head.x + dir.x + GRID_SIZE) % GRID_SIZE;
     const nextY = (head.y + dir.y + GRID_SIZE) % GRID_SIZE;
     const nextHead = { x: nextX, y: nextY };
 
     const willEat = fruit && nextHead.x === fruit.x && nextHead.y === fruit.y;
-
-    // Se não for comer, a cauda atual sai do caminho antes da checagem de auto-colisão
     const bodyToCheck = willEat ? snake : snake.slice(0, -1);
     const hitSelf = bodyToCheck.some(seg => seg.x === nextHead.x && seg.y === nextHead.y);
 
@@ -411,8 +408,17 @@ GAME_HTML = """
     }
   }
 
-  function drawGrid() {
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.06)";
+  // Fundo verde xadrezado suave + grade nítida
+  function drawGreenArena() {
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const isAlt = (x + y) % 2 === 0;
+        ctx.fillStyle = isAlt ? "#16a34a" : "#15803d";
+        ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
+
+    ctx.strokeStyle = "rgba(187, 247, 208, 0.14)";
     ctx.lineWidth = 1;
     for (let i = 1; i < GRID_SIZE; i++) {
       const pos = i * TILE_SIZE;
@@ -428,83 +434,49 @@ GAME_HTML = """
     }
   }
 
-  function draw() {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawGrid();
+  // Desenho vetorial definido e vibrante de cada fruta
+  function drawVividFruit(cx, cy, r, typeId) {
+    ctx.save();
 
-    // Indicador sutil do ponteiro (mouse / touch)
-    if (pointerPos && !isGameOver) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
-      ctx.lineWidth = 1.5;
+    // Sombra de contato no gramado
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + r * 0.72, r * 0.72, r * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Halo de destaque
+    ctx.fillStyle = currentFruitType.aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 1.18, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (typeId === "apple") {
+      ctx.fillStyle = "#ff1e1e";
+      ctx.strokeStyle = "#5c0000";
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(pointerPos.x, pointerPos.y, 10, 0, Math.PI * 2);
+      ctx.arc(cx - r * 0.22, cy + r * 0.08, r * 0.62, 0, Math.PI * 2);
+      ctx.arc(cx + r * 0.22, cy + r * 0.08, r * 0.62, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
-      ctx.restore();
-    }
 
-    // Desenha a fruta
-    if (fruit) {
-      const cx = (fruit.x + 0.5) * TILE_SIZE;
-      const cy = (fruit.y + 0.5) * TILE_SIZE;
-
-      ctx.save();
-      ctx.fillStyle = currentFruitType.color + "28";
+      // Brilho
+      ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
       ctx.beginPath();
-      ctx.arc(cx, cy, TILE_SIZE * 0.46, 0, Math.PI * 2);
+      ctx.ellipse(cx - r * 0.36, cy - r * 0.22, r * 0.16, r * 0.28, -0.4, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.font = `${Math.floor(TILE_SIZE * 0.78)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(currentFruitType.emoji, cx, cy + 1);
-      ctx.restore();
-    }
-
-    // Desenha a cobrinha
-    for (let i = snake.length - 1; i >= 0; i--) {
-      const seg = snake[i];
-      const x = seg.x * TILE_SIZE + 1.5;
-      const y = seg.y * TILE_SIZE + 1.5;
-      const size = TILE_SIZE - 3;
-      const radius = i === 0 ? 6 : 4;
-
-      ctx.fillStyle = i === 0 ? "#4ade80" : (i % 2 === 0 ? "#22c55e" : "#16a34a");
+      // Cabinho e folha
+      ctx.strokeStyle = "#451a03";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(x, y, size, size, radius);
+      ctx.moveTo(cx, cy - r * 0.45);
+      ctx.lineTo(cx + r * 0.08, cy - r * 0.88);
+      ctx.stroke();
+
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.ellipse(cx + r * 0.35, cy - r * 0.72, r * 0.32, r * 0.15, -0.4, 0, Math.PI * 2);
       ctx.fill();
-
-      // Olhos na cabeça
-      if (i === 0) {
-        ctx.fillStyle = "#052e16";
-        const eyeOffset = TILE_SIZE * 0.22;
-        const cx = (seg.x + 0.5) * TILE_SIZE;
-        const cy = (seg.y + 0.5) * TILE_SIZE;
-        ctx.beginPath();
-        ctx.arc(cx - eyeOffset * 0.7, cy - eyeOffset * 0.5, 2.2, 0, Math.PI * 2);
-        ctx.arc(cx + eyeOffset * 0.7, cy - eyeOffset * 0.5, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  function loop(now) {
-    if (!isGameOver && now - lastStepTime >= stepIntervalMs) {
-      lastStepTime = now;
-      step();
-    }
-    draw();
-    requestAnimationFrame(loop);
-  }
-
-  restartBtn.addEventListener("click", resetGame);
-
-  resetGame();
-  requestAnimationFrame(loop);
-})();
-</script>
-</body>
-</html>
-"""
-
-components.html(GAME_HTML, height=620, scrolling=False)
+    } else if (typeId === "banana") {
+      ctx.stroke
