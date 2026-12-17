@@ -35,7 +35,7 @@ if st.button("🔄 Reiniciar no Streamlit", use_container_width=True):
     st.session_state.last_score = 0
     st.rerun()
 
-GAME_HTML = """
+GAME_HTML = r"""
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -223,7 +223,6 @@ GAME_HTML = """
   const MIN_STEP_MS = 65;
   const SPEED_STEP_REDUCTION = 6;
 
-  // Frutas com cores vivas e bem definidas
   const FRUITS = [
     { id: "apple",      emoji: "🍎", name: "Maçã",     aura: "rgba(255, 59, 48, 0.35)"  },
     { id: "banana",     emoji: "🍌", name: "Banana",   aura: "rgba(255, 221, 0, 0.35)"  },
@@ -408,7 +407,6 @@ GAME_HTML = """
     }
   }
 
-  // Fundo verde xadrezado suave + grade nítida
   function drawGreenArena() {
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
@@ -434,17 +432,14 @@ GAME_HTML = """
     }
   }
 
-  // Desenho vetorial definido e vibrante de cada fruta
   function drawVividFruit(cx, cy, r, typeId) {
     ctx.save();
 
-    // Sombra de contato no gramado
     ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
     ctx.beginPath();
     ctx.ellipse(cx, cy + r * 0.72, r * 0.72, r * 0.28, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Halo de destaque
     ctx.fillStyle = currentFruitType.aura;
     ctx.beginPath();
     ctx.arc(cx, cy, r * 1.18, 0, Math.PI * 2);
@@ -460,13 +455,11 @@ GAME_HTML = """
       ctx.fill();
       ctx.stroke();
 
-      // Brilho
       ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
       ctx.beginPath();
       ctx.ellipse(cx - r * 0.36, cy - r * 0.22, r * 0.16, r * 0.28, -0.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cabinho e folha
       ctx.strokeStyle = "#451a03";
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -479,4 +472,16 @@ GAME_HTML = """
       ctx.ellipse(cx + r * 0.35, cy - r * 0.72, r * 0.32, r * 0.15, -0.4, 0, Math.PI * 2);
       ctx.fill();
     } else if (typeId === "banana") {
-      ctx.stroke
+      ctx.strokeStyle = "#422006";
+      ctx.lineWidth = 1.8;
+      ctx.fillStyle = "#ffe600";
+      ctx.beginPath();
+      ctx.arc(cx + r * 0.1, cy - r * 0.25, r * 0.85, 0.35 * Math.PI, 0.95 * Math.PI);
+      ctx.arc(cx + r * 0.22, cy - r * 0.42, r * 0.68, 0.92 * Math.PI, 0.38 * Math.PI, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#713f12";
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.58, cy + r * 0.22, r * 
