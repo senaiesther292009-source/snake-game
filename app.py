@@ -611,3 +611,26 @@ GAME_HTML = r"""<!DOCTYPE html>
         ctx.fill();
       }
     }
+  }
+
+  function loop(now) {
+    if (!isGameOver && now - lastStepTime >= stepIntervalMs) {
+      lastStepTime = now;
+      step();
+    }
+    const alpha = (now - lastStepTime) / stepIntervalMs;
+    draw(alpha);
+    requestAnimationFrame(loop);
+  }
+
+  restartBtn.addEventListener("click", resetGame);
+
+  resetGame();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
+"""
+
+components.html(GAME_HTML, height=620, scrolling=False)
