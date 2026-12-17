@@ -8,7 +8,7 @@ st.set_page_config(
 )
 
 st.title("🐍 Jogo da Cobrinha")
-st.caption("Guie a cobrinha com o ponteiro do mouse no desktop ou com o dedo no touch no mobile.")
+st.caption("Guie a cobrinha livremente em 360° com o mouse no desktop ou com o dedo no mobile.")
 
 GAME_HTML = r"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -177,7 +177,7 @@ GAME_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="hint">Mova o mouse ou deslize o dedo na arena para guiar a cobrinha.</div>
+  <div class="hint">Mova o mouse ou deslize o dedo na arena para guiar a cobrinha em qualquer direção.</div>
 
 <script>
 (() => {
@@ -191,15 +191,40 @@ GAME_HTML = r"""<!DOCTYPE html>
   const finalScoreEl = document.getElementById("finalScoreDisplay");
   const restartBtn = document.getElementById("restartBtn");
 
-  const GRID_SIZE = 24;
   const LOGICAL_SIZE = 480;
-  const TILE_SIZE = LOGICAL_SIZE / GRID_SIZE;
+  const GRID_TILES = 16;
+  const TILE_SIZE = LOGICAL_SIZE / GRID_TILES;
 
-  const INITIAL_STEP_MS = 210;
-  const MIN_STEP_MS = 65;
-  const SPEED_STEP_REDUCTION = 6;
+  // Parâmetros de movimento livre em 360°
+  const BODY_RADIUS = 8.5;
+  const SEGMENT_DIST = 4.2;      // distância entre pontos do corpo
+  const INITIAL_LENGTH = 14;     // quantidade inicial de pontos
+  const GROW_PER_FRUIT = 5;      // pontos adicionados por fruta
+  const INITIAL_SPEED = 115;     // px/segundo (lento no início)
+  const SPEED_INCREMENT = 9;     // aumento por fruta
+  const MAX_SPEED = 310;
+  const TURN_RATE = 7.5;         // suavidade da curva (rad/s)
 
-  // Configura resolução HiDPI (Retina) para eliminar serrilhado/pixelização
+  const FRUITS = [
+    { id: "apple",      name: "Maçã",     color: "#ff2d2d", stroke: "#5c0000", aura: "rgba(255, 45, 45, 0.30)" },
+    { id: "banana",     name: "Banana",   color: "#ffe600", stroke: "#422006", aura: "rgba(255, 230, 0, 0.30)" },
+    { id: "strawberry", name: "Morango",  color: "#ff1744", stroke: "#4c0519", aura: "rgba(255, 23, 68, 0.30)" },
+    { id: "grape",      name: "Uva",      color: "#a855f7", stroke: "#3b0764", aura: "rgba(168, 85, 247, 0.30)" },
+    { id: "orange",     name: "Laranja",  color: "#ff7a00", stroke: "#431407", aura: "rgba(255, 122, 0, 0.30)" },
+    { id: "watermelon", name: "Melancia", color: "#ff2a55", stroke: "#052e16", aura: "rgba(255, 42, 85, 0.30)" },
+  ];
+
+  let body = [];          // [{ x, y }, ...] do head (0) até a cauda
+  let targetLength = INITIAL_LENGTH;
+  let angle = 0;          // radianos
+  let speed = INITIAL_SPEED;
+  let fruit = null;
+  let currentFruitType = FRUITS[0];
+  let score = 0;
+  let isGameOver = false;
+  let pointerPos = null;
+  let lastFrameTime = 0;
+
   function setupCanvasResolution() {
     const dpr = Math.max(window.devicePixelRatio || 1, 2);
     const rect = boardWrap.getBoundingClientRect();
@@ -212,117 +237,64 @@ GAME_HTML = r"""<!DOCTYPE html>
     ctx.imageSmoothingQuality = "high";
   }
 
-  const FRUITS = [
-    { id: "apple",      name: "Maçã",     color: "#ff2d2d", stroke: "#5c0000", aura: "rgba(255, 45, 45, 0.30)" },
-    { id: "banana",     name: "Banana",   color: "#ffe600", stroke: "#422006", aura: "rgba(255, 230, 0, 0.30)" },
-    { id: "strawberry", name: "Morango",  color: "#ff1744", stroke: "#4c0519", aura: "rgba(255, 23, 68, 0.30)" },
-    { id: "grape",      name: "Uva",      color: "#a855f7", stroke: "#3b0764", aura: "rgba(168, 85, 247, 0.30)" },
-    { id: "orange",     name: "Laranja",  color: "#ff7a00", stroke: "#431407", aura: "rgba(255, 122, 0, 0.30)" },
-    { id: "watermelon", name: "Melancia", color: "#ff2a55", stroke: "#052e16", aura: "rgba(255, 42, 85, 0.30)" },
-  ];
-
-  const DIRS = {
-    UP:    { x: 0,  y: -1 },
-    DOWN:  { x: 0,  y: 1  },
-    LEFT:  { x: -1, y: 0  },
-    RIGHT: { x: 1,  y: 0  },
-  };
-
-  let snake = [];
-  let prevSnake = [];
-  let dir = DIRS.RIGHT;
-  let queuedDir = DIRS.RIGHT;
-  let fruit = null;
-  let currentFruitType = FRUITS[0];
-  let score = 0;
-  let stepIntervalMs = INITIAL_STEP_MS;
-  let lastStepTime = 0;
-  let isGameOver = false;
-  let pointerPos = null;
-
-  function cloneSnake(arr) {
-    return arr.map(s => ({ x: s.x, y: s.y }));
-  }
-
   function pickRandomFruitType(excludeId = null) {
     const candidates = FRUITS.filter(f => f.id !== excludeId);
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
   function spawnFruit() {
-    const occupied = new Set(snake.map(seg => `${seg.x},${seg.y}`));
-    const freeCells = [];
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        if (!occupied.has(`${x},${y}`)) {
-          freeCells.push({ x, y });
-        }
+    const margin = 28;
+    let fx = LOGICAL_SIZE / 2;
+    let fy = LOGICAL_SIZE / 2;
+
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const cx = margin + Math.random() * (LOGICAL_SIZE - margin * 2);
+      const cy = margin + Math.random() * (LOGICAL_SIZE - margin * 2);
+      const tooClose = body.some(p => Math.hypot(p.x - cx, p.y - cy) < BODY_RADIUS * 3.2);
+      if (!tooClose) {
+        fx = cx;
+        fy = cy;
+        break;
       }
     }
-    if (freeCells.length === 0) return null;
-    const cell = freeCells[Math.floor(Math.random() * freeCells.length)];
+
     currentFruitType = pickRandomFruitType(currentFruitType ? currentFruitType.id : null);
     fruitEl.textContent = currentFruitType.name;
     fruitEl.style.color = currentFruitType.color;
-    return cell;
+    return { x: fx, y: fy, r: 10.5 };
   }
 
   function updateHud() {
     scoreEl.textContent = String(score);
-    const mult = (INITIAL_STEP_MS / stepIntervalMs).toFixed(1);
-    speedEl.textContent = `${mult}x`;
+    speedEl.textContent = `${(speed / INITIAL_SPEED).toFixed(1)}x`;
   }
 
   function resetGame() {
-    const midX = Math.floor(GRID_SIZE / 2);
-    const midY = Math.floor(GRID_SIZE / 2);
-    snake = [
-      { x: midX, y: midY },
-      { x: midX - 1, y: midY },
-      { x: midX - 2, y: midY },
-    ];
-    prevSnake = cloneSnake(snake);
-    dir = DIRS.RIGHT;
-    queuedDir = DIRS.RIGHT;
+    const startX = LOGICAL_SIZE * 0.5;
+    const startY = LOGICAL_SIZE * 0.5;
+    angle = 0;
+    speed = INITIAL_SPEED;
     score = 0;
-    stepIntervalMs = INITIAL_STEP_MS;
     isGameOver = false;
     pointerPos = null;
+    targetLength = INITIAL_LENGTH;
+    body = [];
+
+    for (let i = 0; i < INITIAL_LENGTH; i++) {
+      body.push({ x: startX - i * SEGMENT_DIST, y: startY });
+    }
+
     currentFruitType = null;
     fruit = spawnFruit();
     overlayEl.classList.remove("active");
     updateHud();
-    lastStepTime = performance.now();
+    lastFrameTime = performance.now();
   }
 
-  function isOpposite(a, b) {
-    return a.x + b.x === 0 && a.y + b.y === 0;
-  }
-
-  function steerTowardPointer() {
-    if (!pointerPos || isGameOver || snake.length === 0) return;
-    const head = snake[0];
-    const headPxX = (head.x + 0.5) * TILE_SIZE;
-    const headPxY = (head.y + 0.5) * TILE_SIZE;
-
-    const dx = pointerPos.x - headPxX;
-    const dy = pointerPos.y - headPxY;
-
-    if (Math.hypot(dx, dy) < TILE_SIZE * 0.45) return;
-
-    const candidates = [
-      { vec: DIRS.RIGHT, dot: dx },
-      { vec: DIRS.LEFT,  dot: -dx },
-      { vec: DIRS.DOWN,  dot: dy },
-      { vec: DIRS.UP,    dot: -dy },
-    ].sort((a, b) => b.dot - a.dot);
-
-    for (const c of candidates) {
-      if (!isOpposite(c.vec, dir)) {
-        queuedDir = c.vec;
-        break;
-      }
-    }
+  function normalizeAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
   }
 
   function updatePointerFromClient(clientX, clientY) {
@@ -332,7 +304,6 @@ GAME_HTML = r"""<!DOCTYPE html>
       x: ((clientX - rect.left) / rect.width) * LOGICAL_SIZE,
       y: ((clientY - rect.top) / rect.height) * LOGICAL_SIZE,
     };
-    steerTowardPointer();
   }
 
   canvas.addEventListener("mousemove", (e) => {
@@ -359,44 +330,70 @@ GAME_HTML = r"""<!DOCTYPE html>
     overlayEl.classList.add("active");
   }
 
-  function step() {
-    prevSnake = cloneSnake(snake);
-    steerTowardPointer();
+  function update(dt) {
+    if (isGameOver || body.length === 0) return;
 
-    if (!isOpposite(queuedDir, dir)) {
-      dir = queuedDir;
+    const head = body[0];
+
+    // Gira suavemente na direção do mouse / touch (360° livre)
+    if (pointerPos) {
+      let dx = pointerPos.x - head.x;
+      let dy = pointerPos.y - head.y;
+      if (Math.hypot(dx, dy) > 8) {
+        const desiredAngle = Math.atan2(dy, dx);
+        const diff = normalizeAngle(desiredAngle - angle);
+        const maxTurn = TURN_RATE * dt;
+        angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
+      }
     }
 
-    const head = snake[0];
-    const nextX = (head.x + dir.x + GRID_SIZE) % GRID_SIZE;
-    const nextY = (head.y + dir.y + GRID_SIZE) % GRID_SIZE;
-    const nextHead = { x: nextX, y: nextY };
+    // Move a cabeça livremente e aplica wrap-around nas bordas
+    let nx = head.x + Math.cos(angle) * speed * dt;
+    let ny = head.y + Math.sin(angle) * speed * dt;
 
-    const willEat = fruit && nextHead.x === fruit.x && nextHead.y === fruit.y;
-    const bodyToCheck = willEat ? snake : snake.slice(0, -1);
-    const hitSelf = bodyToCheck.some(seg => seg.x === nextHead.x && seg.y === nextHead.y);
+    if (nx < 0) nx += LOGICAL_SIZE;
+    if (nx >= LOGICAL_SIZE) nx -= LOGICAL_SIZE;
+    if (ny < 0) ny += LOGICAL_SIZE;
+    if (ny >= LOGICAL_SIZE) ny -= LOGICAL_SIZE;
 
-    if (hitSelf) {
-      triggerGameOver();
-      return;
-    }
+    // Atualiza trilha do corpo mantendo espaçamento uniforme
+    const movedDist = Math.hypot(
+      Math.abs(nx - head.x) > LOGICAL_SIZE / 2 ? 0 : nx - head.x,
+      Math.abs(ny - head.y) > LOGICAL_SIZE / 2 ? 0 : ny - head.y
+    );
 
-    snake.unshift(nextHead);
-
-    if (willEat) {
-      score += 1;
-      stepIntervalMs = Math.max(MIN_STEP_MS, stepIntervalMs - SPEED_STEP_REDUCTION);
-      fruit = spawnFruit();
-      updateHud();
+    if (movedDist >= SEGMENT_DIST * 0.65) {
+      body.unshift({ x: nx, y: ny });
+      while (body.length > targetLength) {
+        body.pop();
+      }
     } else {
-      snake.pop();
+      body[0].x = nx;
+      body[0].y = ny;
     }
 
-    while (prevSnake.length < snake.length) {
-      prevSnake.push({ ...prevSnake[prevSnake.length - 1] });
+    // Checa se comeu a fruta
+    if (fruit) {
+      const fdx = body[0].x - fruit.x;
+      const fdy = body[0].y - fruit.y;
+      if (Math.hypot(fdx, fdy) < BODY_RADIUS + fruit.r) {
+        score += 1;
+        targetLength += GROW_PER_FRUIT;
+        speed = Math.min(MAX_SPEED, speed + SPEED_INCREMENT);
+        fruit = spawnFruit();
+        updateHud();
+      }
     }
-    if (prevSnake.length > snake.length) {
-      prevSnake.length = snake.length;
+
+    // Checa auto-colisão (ignora os primeiros segmentos do pescoço)
+    const skipSegments = 12;
+    const hitDist = BODY_RADIUS * 1.45;
+    for (let i = skipSegments; i < body.length; i++) {
+      const seg = body[i];
+      if (Math.hypot(body[0].x - seg.x, body[0].y - seg.y) < hitDist) {
+        triggerGameOver();
+        break;
+      }
     }
   }
 
@@ -410,8 +407,8 @@ GAME_HTML = r"""<!DOCTYPE html>
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, LOGICAL_SIZE, LOGICAL_SIZE);
 
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
+    for (let y = 0; y < GRID_TILES; y++) {
+      for (let x = 0; x < GRID_TILES; x++) {
         if ((x + y) % 2 === 0) {
           ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
           ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
@@ -423,19 +420,17 @@ GAME_HTML = r"""<!DOCTYPE html>
   function drawVividFruit(cx, cy, r, typeInfo) {
     ctx.save();
 
-    // Sombra suave no chão
     ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
     ctx.beginPath();
     ctx.ellipse(cx, cy + r * 0.72, r * 0.7, r * 0.25, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Brilho radial ao redor da fruta
-    const aura = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.35);
+    const aura = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.4);
     aura.addColorStop(0, typeInfo.aura);
     aura.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = aura;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.35, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 1.4, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = typeInfo.color;
@@ -567,22 +562,14 @@ GAME_HTML = r"""<!DOCTYPE html>
     ctx.restore();
   }
 
-  function interpCoord(prevVal, currVal, t) {
-    if (Math.abs(currVal - prevVal) > 1) {
-      return currVal;
-    }
-    return prevVal + (currVal - prevVal) * t;
-  }
-
-  // Divide o corpo em trechos contínuos (quebra apenas quando atravessa a borda)
-  function buildSmoothRuns(points) {
+  function buildRuns(points) {
     const runs = [];
     let currentRun = [];
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
       if (currentRun.length > 0) {
         const last = currentRun[currentRun.length - 1];
-        if (Math.abs(p.x - last.x) > TILE_SIZE * 1.5 || Math.abs(p.y - last.y) > TILE_SIZE * 1.5) {
+        if (Math.hypot(p.x - last.x, p.y - last.y) > LOGICAL_SIZE * 0.4) {
           runs.push(currentRun);
           currentRun = [];
         }
@@ -595,6 +582,7 @@ GAME_HTML = r"""<!DOCTYPE html>
 
   function strokeRuns(runs) {
     for (const run of runs) {
+      if (run.length < 2) continue;
       ctx.beginPath();
       ctx.moveTo(run[0].x, run[0].y);
       for (let i = 1; i < run.length; i++) {
@@ -604,7 +592,7 @@ GAME_HTML = r"""<!DOCTYPE html>
     }
   }
 
-  function draw(alpha) {
+  function draw() {
     drawGreenArena();
 
     if (pointerPos && !isGameOver) {
@@ -618,77 +606,62 @@ GAME_HTML = r"""<!DOCTYPE html>
     }
 
     if (fruit && currentFruitType) {
-      const cx = (fruit.x + 0.5) * TILE_SIZE;
-      const cy = (fruit.y + 0.5) * TILE_SIZE;
-      drawVividFruit(cx, cy, TILE_SIZE * 0.48, currentFruitType);
+      drawVividFruit(fruit.x, fruit.y, fruit.r, currentFruitType);
     }
 
-    const t = isGameOver ? 1 : Math.max(0, Math.min(1, alpha));
-    const points = snake.map((seg, i) => {
-      const prev = prevSnake[i] || seg;
-      return {
-        x: (interpCoord(prev.x, seg.x, t) + 0.5) * TILE_SIZE,
-        y: (interpCoord(prev.y, seg.y, t) + 0.5) * TILE_SIZE,
-      };
-    });
+    const runs = buildRuns(body);
 
-    const runs = buildSmoothRuns(points);
-
-    // Cobrinha contínua, orgânica e sem aspecto pixelado
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // Sombra suave da cobrinha
     ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 3;
 
     // Contorno marrom escuro
     ctx.strokeStyle = "#451a03";
-    ctx.lineWidth = TILE_SIZE * 0.92;
+    ctx.lineWidth = BODY_RADIUS * 2.25;
     strokeRuns(runs);
 
-    // Corpo marrom principal (sem sombra para não duplicar)
+    // Corpo marrom principal
     ctx.shadowColor = "transparent";
     ctx.strokeStyle = "#92400e";
-    ctx.lineWidth = TILE_SIZE * 0.78;
+    ctx.lineWidth = BODY_RADIUS * 1.9;
     strokeRuns(runs);
 
-    // Faixa de brilho suave no dorso
+    // Brilho suave no dorso
     ctx.strokeStyle = "#b45309";
-    ctx.lineWidth = TILE_SIZE * 0.34;
+    ctx.lineWidth = BODY_RADIUS * 0.85;
     strokeRuns(runs);
     ctx.restore();
 
-    // Cabeça suave e olhos direcionados
-    if (points.length > 0) {
-      const headPt = points[0];
-      const angle = Math.atan2(dir.y, dir.x);
+    // Cabeça arredondada alinhada ao ângulo de movimento
+    if (body.length > 0) {
+      const head = body[0];
       ctx.save();
-      ctx.translate(headPt.x, headPt.y);
+      ctx.translate(head.x, head.y);
       ctx.rotate(angle);
 
-      // Cabeça arredondada
       ctx.fillStyle = "#b45309";
       ctx.strokeStyle = "#451a03";
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(0, 0, TILE_SIZE * 0.5, TILE_SIZE * 0.44, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, BODY_RADIUS * 1.25, BODY_RADIUS * 1.05, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Olhos brancos com pupila
+      // Olhos
       ctx.fillStyle = "#fef3c7";
       ctx.beginPath();
-      ctx.arc(TILE_SIZE * 0.14, -TILE_SIZE * 0.2, 3.1, 0, Math.PI * 2);
-      ctx.arc(TILE_SIZE * 0.14,  TILE_SIZE * 0.2, 3.1, 0, Math.PI * 2);
+      ctx.arc(BODY_RADIUS * 0.35, -BODY_RADIUS * 0.48, 3.1, 0, Math.PI * 2);
+      ctx.arc(BODY_RADIUS * 0.35,  BODY_RADIUS * 0.48, 3.1, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = "#1c1917";
       ctx.beginPath();
-      ctx.arc(TILE_SIZE * 0.21, -TILE_SIZE * 0.2, 1.5, 0, Math.PI * 2);
-      ctx.arc(TILE_SIZE * 0.21,  TILE_SIZE * 0.2, 1.5, 0, Math.PI * 2);
+      ctx.arc(BODY_RADIUS * 0.52, -BODY_RADIUS * 0.48, 1.5, 0, Math.PI * 2);
+      ctx.arc(BODY_RADIUS * 0.52,  BODY_RADIUS * 0.48, 1.5, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -696,12 +669,10 @@ GAME_HTML = r"""<!DOCTYPE html>
   }
 
   function loop(now) {
-    if (!isGameOver && now - lastStepTime >= stepIntervalMs) {
-      lastStepTime = now;
-      step();
-    }
-    const alpha = (now - lastStepTime) / stepIntervalMs;
-    draw(alpha);
+    const dt = Math.min(0.05, Math.max(0, (now - lastFrameTime) / 1000));
+    lastFrameTime = now;
+    update(dt);
+    draw();
     requestAnimationFrame(loop);
   }
 
