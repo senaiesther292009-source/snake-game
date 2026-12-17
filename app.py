@@ -177,7 +177,7 @@ GAME_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <div class="hint">Mova o mouse ou deslize o dedo na arena para guiar a cobrinha.</div>
+  <div class="hint">Mova o mouse ou deslize o dedo na arena para guiar a cobrinha livremente.</div>
 
 <script>
 (() => {
@@ -195,11 +195,16 @@ GAME_HTML = r"""<!DOCTYPE html>
   const LOGICAL_SIZE = 480;
   const TILE_SIZE = LOGICAL_SIZE / GRID_SIZE;
 
-  const INITIAL_STEP_MS = 210;
-  const MIN_STEP_MS = 65;
-  const SPEED_STEP_REDUCTION = 6;
+  // Movimento livre em 360° (sem grade de 4 direções)
+  const INITIAL_SPEED = 105;     // px/segundo (lento no início)
+  const MAX_SPEED = 290;
+  const SPEED_INCREMENT = 8;
+  const TURN_RATE = 7.5;         // rad/s
+  const BODY_RADIUS = 8.5;
+  const SEGMENT_DIST = 4.2;
+  const INITIAL_POINTS = 14;
+  const GROW_POINTS = 5;
 
-  // Configura resolução HiDPI (Retina) para eliminar serrilhado/pixelização
   function setupCanvasResolution() {
     const dpr = Math.max(window.devicePixelRatio || 1, 2);
     const rect = boardWrap.getBoundingClientRect();
@@ -221,28 +226,16 @@ GAME_HTML = r"""<!DOCTYPE html>
     { id: "watermelon", name: "Melancia", color: "#ff2a55", stroke: "#052e16", aura: "rgba(255, 42, 85, 0.30)" },
   ];
 
-  const DIRS = {
-    UP:    { x: 0,  y: -1 },
-    DOWN:  { x: 0,  y: 1  },
-    LEFT:  { x: -1, y: 0  },
-    RIGHT: { x: 1,  y: 0  },
-  };
-
   let snake = [];
-  let prevSnake = [];
-  let dir = DIRS.RIGHT;
-  let queuedDir = DIRS.RIGHT;
+  let targetLength = INITIAL_POINTS;
+  let angle = 0;
+  let speed = INITIAL_SPEED;
   let fruit = null;
   let currentFruitType = FRUITS[0];
   let score = 0;
-  let stepIntervalMs = INITIAL_STEP_MS;
-  let lastStepTime = 0;
+  let lastFrameTime = 0;
   let isGameOver = false;
   let pointerPos = null;
-
-  function cloneSnake(arr) {
-    return arr.map(s => ({ x: s.x, y: s.y }));
-  }
 
   function pickRandomFruitType(excludeId = null) {
     const candidates = FRUITS.filter(f => f.id !== excludeId);
@@ -250,79 +243,55 @@ GAME_HTML = r"""<!DOCTYPE html>
   }
 
   function spawnFruit() {
-    const occupied = new Set(snake.map(seg => `${seg.x},${seg.y}`));
-    const freeCells = [];
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        if (!occupied.has(`${x},${y}`)) {
-          freeCells.push({ x, y });
-        }
+    const margin = 28;
+    let fx = LOGICAL_SIZE / 2;
+    let fy = LOGICAL_SIZE / 2;
+
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const cx = margin + Math.random() * (LOGICAL_SIZE - margin * 2);
+      const cy = margin + Math.random() * (LOGICAL_SIZE - margin * 2);
+      if (!snake.some(seg => Math.hypot(seg.x - cx, seg.y - cy) < BODY_RADIUS * 3.2)) {
+        fx = cx;
+        fy = cy;
+        break;
       }
     }
-    if (freeCells.length === 0) return null;
-    const cell = freeCells[Math.floor(Math.random() * freeCells.length)];
+
     currentFruitType = pickRandomFruitType(currentFruitType ? currentFruitType.id : null);
     fruitEl.textContent = currentFruitType.name;
     fruitEl.style.color = currentFruitType.color;
-    return cell;
+    return { x: fx, y: fy };
   }
 
   function updateHud() {
     scoreEl.textContent = String(score);
-    const mult = (INITIAL_STEP_MS / stepIntervalMs).toFixed(1);
-    speedEl.textContent = `${mult}x`;
+    speedEl.textContent = `${(speed / INITIAL_SPEED).toFixed(1)}x`;
   }
 
   function resetGame() {
-    const midX = Math.floor(GRID_SIZE / 2);
-    const midY = Math.floor(GRID_SIZE / 2);
-    snake = [
-      { x: midX, y: midY },
-      { x: midX - 1, y: midY },
-      { x: midX - 2, y: midY },
-    ];
-    prevSnake = cloneSnake(snake);
-    dir = DIRS.RIGHT;
-    queuedDir = DIRS.RIGHT;
+    const startX = LOGICAL_SIZE / 2;
+    const startY = LOGICAL_SIZE / 2;
+    snake = [];
+    for (let i = 0; i < INITIAL_POINTS; i++) {
+      snake.push({ x: startX - i * SEGMENT_DIST, y: startY });
+    }
+    targetLength = INITIAL_POINTS;
+    angle = 0;
+    speed = INITIAL_SPEED;
     score = 0;
-    stepIntervalMs = INITIAL_STEP_MS;
     isGameOver = false;
     pointerPos = null;
     currentFruitType = null;
     fruit = spawnFruit();
     overlayEl.classList.remove("active");
     updateHud();
-    lastStepTime = performance.now();
+    lastFrameTime = performance.now();
   }
 
-  function isOpposite(a, b) {
-    return a.x + b.x === 0 && a.y + b.y === 0;
-  }
-
-  function steerTowardPointer() {
-    if (!pointerPos || isGameOver || snake.length === 0) return;
-    const head = snake[0];
-    const headPxX = (head.x + 0.5) * TILE_SIZE;
-    const headPxY = (head.y + 0.5) * TILE_SIZE;
-
-    const dx = pointerPos.x - headPxX;
-    const dy = pointerPos.y - headPxY;
-
-    if (Math.hypot(dx, dy) < TILE_SIZE * 0.45) return;
-
-    const candidates = [
-      { vec: DIRS.RIGHT, dot: dx },
-      { vec: DIRS.LEFT,  dot: -dx },
-      { vec: DIRS.DOWN,  dot: dy },
-      { vec: DIRS.UP,    dot: -dy },
-    ].sort((a, b) => b.dot - a.dot);
-
-    for (const c of candidates) {
-      if (!isOpposite(c.vec, dir)) {
-        queuedDir = c.vec;
-        break;
-      }
-    }
+  function normalizeAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
   }
 
   function updatePointerFromClient(clientX, clientY) {
@@ -332,7 +301,6 @@ GAME_HTML = r"""<!DOCTYPE html>
       x: ((clientX - rect.left) / rect.width) * LOGICAL_SIZE,
       y: ((clientY - rect.top) / rect.height) * LOGICAL_SIZE,
     };
-    steerTowardPointer();
   }
 
   canvas.addEventListener("mousemove", (e) => {
@@ -359,44 +327,59 @@ GAME_HTML = r"""<!DOCTYPE html>
     overlayEl.classList.add("active");
   }
 
-  function step() {
-    prevSnake = cloneSnake(snake);
-    steerTowardPointer();
-
-    if (!isOpposite(queuedDir, dir)) {
-      dir = queuedDir;
-    }
+  function update(dt) {
+    if (isGameOver || snake.length === 0) return;
 
     const head = snake[0];
-    const nextX = (head.x + dir.x + GRID_SIZE) % GRID_SIZE;
-    const nextY = (head.y + dir.y + GRID_SIZE) % GRID_SIZE;
-    const nextHead = { x: nextX, y: nextY };
 
-    const willEat = fruit && nextHead.x === fruit.x && nextHead.y === fruit.y;
-    const bodyToCheck = willEat ? snake : snake.slice(0, -1);
-    const hitSelf = bodyToCheck.some(seg => seg.x === nextHead.x && seg.y === nextHead.y);
-
-    if (hitSelf) {
-      triggerGameOver();
-      return;
+    if (pointerPos) {
+      const dx = pointerPos.x - head.x;
+      const dy = pointerPos.y - head.y;
+      if (Math.hypot(dx, dy) > 8) {
+        const desiredAngle = Math.atan2(dy, dx);
+        const diff = normalizeAngle(desiredAngle - angle);
+        const maxTurn = TURN_RATE * dt;
+        angle += Math.max(-maxTurn, Math.min(maxTurn, diff));
+      }
     }
 
-    snake.unshift(nextHead);
+    let nx = head.x + Math.cos(angle) * speed * dt;
+    let ny = head.y + Math.sin(angle) * speed * dt;
 
-    if (willEat) {
+    if (nx < 0) nx += LOGICAL_SIZE;
+    if (nx >= LOGICAL_SIZE) nx -= LOGICAL_SIZE;
+    if (ny < 0) ny += LOGICAL_SIZE;
+    if (ny >= LOGICAL_SIZE) ny -= LOGICAL_SIZE;
+
+    const movedDist = Math.hypot(
+      Math.abs(nx - head.x) > LOGICAL_SIZE / 2 ? 0 : nx - head.x,
+      Math.abs(ny - head.y) > LOGICAL_SIZE / 2 ? 0 : ny - head.y
+    );
+
+    if (movedDist >= SEGMENT_DIST * 0.65) {
+      snake.unshift({ x: nx, y: ny });
+      while (snake.length > targetLength) {
+        snake.pop();
+      }
+    } else {
+      snake[0].x = nx;
+      snake[0].y = ny;
+    }
+
+    if (fruit && Math.hypot(snake[0].x - fruit.x, snake[0].y - fruit.y) < BODY_RADIUS + TILE_SIZE * 0.48) {
       score += 1;
-      stepIntervalMs = Math.max(MIN_STEP_MS, stepIntervalMs - SPEED_STEP_REDUCTION);
+      targetLength += GROW_POINTS;
+      speed = Math.min(MAX_SPEED, speed + SPEED_INCREMENT);
       fruit = spawnFruit();
       updateHud();
-    } else {
-      snake.pop();
     }
 
-    while (prevSnake.length < snake.length) {
-      prevSnake.push({ ...prevSnake[prevSnake.length - 1] });
-    }
-    if (prevSnake.length > snake.length) {
-      prevSnake.length = snake.length;
+    const skipSegments = 12;
+    for (let i = skipSegments; i < snake.length; i++) {
+      if (Math.hypot(snake[0].x - snake[i].x, snake[0].y - snake[i].y) < BODY_RADIUS * 1.4) {
+        triggerGameOver();
+        break;
+      }
     }
   }
 
@@ -423,13 +406,11 @@ GAME_HTML = r"""<!DOCTYPE html>
   function drawVividFruit(cx, cy, r, typeInfo) {
     ctx.save();
 
-    // Sombra suave no chão
     ctx.fillStyle = "rgba(0, 0, 0, 0.24)";
     ctx.beginPath();
     ctx.ellipse(cx, cy + r * 0.72, r * 0.7, r * 0.25, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Brilho radial ao redor da fruta
     const aura = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.35);
     aura.addColorStop(0, typeInfo.aura);
     aura.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -567,14 +548,6 @@ GAME_HTML = r"""<!DOCTYPE html>
     ctx.restore();
   }
 
-  function interpCoord(prevVal, currVal, t) {
-    if (Math.abs(currVal - prevVal) > 1) {
-      return currVal;
-    }
-    return prevVal + (currVal - prevVal) * t;
-  }
-
-  // Divide o corpo em trechos contínuos (quebra apenas quando atravessa a borda)
   function buildSmoothRuns(points) {
     const runs = [];
     let currentRun = [];
@@ -582,7 +555,7 @@ GAME_HTML = r"""<!DOCTYPE html>
       const p = points[i];
       if (currentRun.length > 0) {
         const last = currentRun[currentRun.length - 1];
-        if (Math.abs(p.x - last.x) > TILE_SIZE * 1.5 || Math.abs(p.y - last.y) > TILE_SIZE * 1.5) {
+        if (Math.hypot(p.x - last.x, p.y - last.y) > LOGICAL_SIZE * 0.4) {
           runs.push(currentRun);
           currentRun = [];
         }
@@ -595,6 +568,7 @@ GAME_HTML = r"""<!DOCTYPE html>
 
   function strokeRuns(runs) {
     for (const run of runs) {
+      if (run.length < 2) continue;
       ctx.beginPath();
       ctx.moveTo(run[0].x, run[0].y);
       for (let i = 1; i < run.length; i++) {
@@ -604,7 +578,7 @@ GAME_HTML = r"""<!DOCTYPE html>
     }
   }
 
-  function draw(alpha) {
+  function draw() {
     drawGreenArena();
 
     if (pointerPos && !isGameOver) {
@@ -618,58 +592,39 @@ GAME_HTML = r"""<!DOCTYPE html>
     }
 
     if (fruit && currentFruitType) {
-      const cx = (fruit.x + 0.5) * TILE_SIZE;
-      const cy = (fruit.y + 0.5) * TILE_SIZE;
-      drawVividFruit(cx, cy, TILE_SIZE * 0.48, currentFruitType);
+      drawVividFruit(fruit.x, fruit.y, TILE_SIZE * 0.48, currentFruitType);
     }
 
-    const t = isGameOver ? 1 : Math.max(0, Math.min(1, alpha));
-    const points = snake.map((seg, i) => {
-      const prev = prevSnake[i] || seg;
-      return {
-        x: (interpCoord(prev.x, seg.x, t) + 0.5) * TILE_SIZE,
-        y: (interpCoord(prev.y, seg.y, t) + 0.5) * TILE_SIZE,
-      };
-    });
+    const runs = buildSmoothRuns(snake);
 
-    const runs = buildSmoothRuns(points);
-
-    // Cobrinha contínua, orgânica e sem aspecto pixelado
     ctx.save();
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // Sombra suave da cobrinha
     ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
     ctx.shadowBlur = 8;
     ctx.shadowOffsetY = 3;
 
-    // Contorno marrom escuro
     ctx.strokeStyle = "#451a03";
     ctx.lineWidth = TILE_SIZE * 0.92;
     strokeRuns(runs);
 
-    // Corpo marrom principal (sem sombra para não duplicar)
     ctx.shadowColor = "transparent";
     ctx.strokeStyle = "#92400e";
     ctx.lineWidth = TILE_SIZE * 0.78;
     strokeRuns(runs);
 
-    // Faixa de brilho suave no dorso
     ctx.strokeStyle = "#b45309";
     ctx.lineWidth = TILE_SIZE * 0.34;
     strokeRuns(runs);
     ctx.restore();
 
-    // Cabeça suave e olhos direcionados
-    if (points.length > 0) {
-      const headPt = points[0];
-      const angle = Math.atan2(dir.y, dir.x);
+    if (snake.length > 0) {
+      const headPt = snake[0];
       ctx.save();
       ctx.translate(headPt.x, headPt.y);
       ctx.rotate(angle);
 
-      // Cabeça arredondada
       ctx.fillStyle = "#b45309";
       ctx.strokeStyle = "#451a03";
       ctx.lineWidth = 1.6;
@@ -678,7 +633,6 @@ GAME_HTML = r"""<!DOCTYPE html>
       ctx.fill();
       ctx.stroke();
 
-      // Olhos brancos com pupila
       ctx.fillStyle = "#fef3c7";
       ctx.beginPath();
       ctx.arc(TILE_SIZE * 0.14, -TILE_SIZE * 0.2, 3.1, 0, Math.PI * 2);
@@ -696,12 +650,10 @@ GAME_HTML = r"""<!DOCTYPE html>
   }
 
   function loop(now) {
-    if (!isGameOver && now - lastStepTime >= stepIntervalMs) {
-      lastStepTime = now;
-      step();
-    }
-    const alpha = (now - lastStepTime) / stepIntervalMs;
-    draw(alpha);
+    const dt = Math.min(0.05, Math.max(0, (now - lastFrameTime) / 1000));
+    lastFrameTime = now;
+    update(dt);
+    draw();
     requestAnimationFrame(loop);
   }
 
