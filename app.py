@@ -214,6 +214,7 @@ GAME_HTML = r"""<!DOCTYPE html>
   };
 
   let snake = [];
+  let prevSnake = [];
   let dir = DIRS.RIGHT;
   let queuedDir = DIRS.RIGHT;
   let fruit = null;
@@ -223,6 +224,10 @@ GAME_HTML = r"""<!DOCTYPE html>
   let lastStepTime = 0;
   let isGameOver = false;
   let pointerPos = null;
+
+  function cloneSnake(arr) {
+    return arr.map(s => ({ x: s.x, y: s.y }));
+  }
 
   function pickRandomFruitType(excludeId = null) {
     const candidates = FRUITS.filter(f => f.id !== excludeId);
@@ -261,6 +266,7 @@ GAME_HTML = r"""<!DOCTYPE html>
       { x: midX - 1, y: midY },
       { x: midX - 2, y: midY },
     ];
+    prevSnake = cloneSnake(snake);
     dir = DIRS.RIGHT;
     queuedDir = DIRS.RIGHT;
     score = 0;
@@ -343,6 +349,7 @@ GAME_HTML = r"""<!DOCTYPE html>
   }
 
   function step() {
+    prevSnake = cloneSnake(snake);
     steerTowardPointer();
 
     if (!isOpposite(queuedDir, dir)) {
@@ -372,6 +379,13 @@ GAME_HTML = r"""<!DOCTYPE html>
       updateHud();
     } else {
       snake.pop();
+    }
+
+    while (prevSnake.length < snake.length) {
+      prevSnake.push({ ...prevSnake[prevSnake.length - 1] });
+    }
+    if (prevSnake.length > snake.length) {
+      prevSnake.length = snake.length;
     }
   }
 
@@ -539,7 +553,14 @@ GAME_HTML = r"""<!DOCTYPE html>
     ctx.restore();
   }
 
-  function draw() {
+  function interpCoord(prevVal, currVal, t) {
+    if (Math.abs(currVal - prevVal) > 1) {
+      return currVal;
+    }
+    return prevVal + (currVal - prevVal) * t;
+  }
+
+  function draw(alpha) {
     drawGreenArena();
 
     if (pointerPos && !isGameOver) {
@@ -558,12 +579,18 @@ GAME_HTML = r"""<!DOCTYPE html>
       drawVividFruit(cx, cy, TILE_SIZE * 0.48, currentFruitType);
     }
 
+    const t = isGameOver ? 1 : Math.max(0, Math.min(1, alpha));
+
     for (let i = snake.length - 1; i >= 0; i--) {
       const seg = snake[i];
-      const x = seg.x * TILE_SIZE + 1.5;
-      const y = seg.y * TILE_SIZE + 1.5;
+      const prev = prevSnake[i] || seg;
+      const ix = interpCoord(prev.x, seg.x, t);
+      const iy = interpCoord(prev.y, seg.y, t);
+
+      const x = ix * TILE_SIZE + 1.5;
+      const y = iy * TILE_SIZE + 1.5;
       const size = TILE_SIZE - 3;
-      const radius = i === 0 ? 6 : 4;
+      const radius = i === 0 ? 7 : 5;
 
       ctx.fillStyle = i === 0 ? "#b45309" : (i % 2 === 0 ? "#92400e" : "#78350f");
       ctx.strokeStyle = "#451a03";
@@ -576,33 +603,11 @@ GAME_HTML = r"""<!DOCTYPE html>
       if (i === 0) {
         ctx.fillStyle = "#fef3c7";
         const eyeOffset = TILE_SIZE * 0.22;
-        const cx = (seg.x + 0.5) * TILE_SIZE;
-        const cy = (seg.y + 0.5) * TILE_SIZE;
+        const cx = (ix + 0.5) * TILE_SIZE;
+        const cy = (iy + 0.5) * TILE_SIZE;
         ctx.beginPath();
         ctx.arc(cx - eyeOffset * 0.7, cy - eyeOffset * 0.5, 2.2, 0, Math.PI * 2);
         ctx.arc(cx + eyeOffset * 0.7, cy - eyeOffset * 0.5, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
-  }
-
-  function loop(now) {
-    if (!isGameOver && now - lastStepTime >= stepIntervalMs) {
-      lastStepTime = now;
-      step();
-    }
-    draw();
-    requestAnimationFrame(loop);
-  }
-
-  restartBtn.addEventListener("click", resetGame);
-
-  resetGame();
-  requestAnimationFrame(loop);
-})();
-</script>
-</body>
-</html>
-"""
-
-components.html(GAME_HTML, height=620, scrolling=False)
