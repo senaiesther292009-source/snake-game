@@ -8,7 +8,7 @@ st.set_page_config(
 )
 
 st.title("🐍 Jogo da Cobrinha")
-st.caption("Guie a cobrinha marrom com o mouse no desktop ou com o dedo no touch no mobile.")
+st.caption("Guie a cobrinha com o ponteiro do mouse no desktop ou com o dedo no touch no mobile.")
 
 GAME_HTML = r"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -193,9 +193,9 @@ GAME_HTML = r"""<!DOCTYPE html>
   const GRID_SIZE = 24;
   const TILE_SIZE = canvas.width / GRID_SIZE;
 
-  const INITIAL_STEP_MS = 195;
+  const INITIAL_STEP_MS = 210;
   const MIN_STEP_MS = 65;
-  const SPEED_STEP_REDUCTION = 5;
+  const SPEED_STEP_REDUCTION = 6;
 
   const FRUITS = [
     { id: "apple",      name: "Maçã",     color: "#ff1e1e", stroke: "#5c0000", aura: "rgba(255, 30, 30, 0.35)" },
@@ -214,7 +214,6 @@ GAME_HTML = r"""<!DOCTYPE html>
   };
 
   let snake = [];
-  let prevSnake = [];
   let dir = DIRS.RIGHT;
   let queuedDir = DIRS.RIGHT;
   let fruit = null;
@@ -224,10 +223,6 @@ GAME_HTML = r"""<!DOCTYPE html>
   let lastStepTime = 0;
   let isGameOver = false;
   let pointerPos = null;
-
-  function cloneSnake(arr) {
-    return arr.map(s => ({ x: s.x, y: s.y }));
-  }
 
   function pickRandomFruitType(excludeId = null) {
     const candidates = FRUITS.filter(f => f.id !== excludeId);
@@ -266,7 +261,6 @@ GAME_HTML = r"""<!DOCTYPE html>
       { x: midX - 1, y: midY },
       { x: midX - 2, y: midY },
     ];
-    prevSnake = cloneSnake(snake);
     dir = DIRS.RIGHT;
     queuedDir = DIRS.RIGHT;
     score = 0;
@@ -293,7 +287,7 @@ GAME_HTML = r"""<!DOCTYPE html>
     const dx = pointerPos.x - headPxX;
     const dy = pointerPos.y - headPxY;
 
-    if (Math.hypot(dx, dy) < TILE_SIZE * 0.55) return;
+    if (Math.hypot(dx, dy) < TILE_SIZE * 0.45) return;
 
     const candidates = [
       { vec: DIRS.RIGHT, dot: dx },
@@ -349,7 +343,6 @@ GAME_HTML = r"""<!DOCTYPE html>
   }
 
   function step() {
-    prevSnake = cloneSnake(snake);
     steerTowardPointer();
 
     if (!isOpposite(queuedDir, dir)) {
@@ -379,14 +372,6 @@ GAME_HTML = r"""<!DOCTYPE html>
       updateHud();
     } else {
       snake.pop();
-    }
-
-    // Garante que prevSnake tenha o mesmo tamanho para interpolação suave
-    while (prevSnake.length < snake.length) {
-      prevSnake.push({ ...prevSnake[prevSnake.length - 1] });
-    }
-    if (prevSnake.length > snake.length) {
-      prevSnake.length = snake.length;
     }
   }
 
@@ -457,4 +442,167 @@ GAME_HTML = r"""<!DOCTYPE html>
     } else if (typeInfo.id === "banana") {
       ctx.beginPath();
       ctx.arc(cx + r * 0.1, cy - r * 0.25, r * 0.85, 0.35 * Math.PI, 0.95 * Math.PI);
-      ctx.arc(cx + r * 0.22, cy - r * 0.42, r * 0.68, 0.92 * Math.PI, 0.3
+      ctx.arc(cx + r * 0.22, cy - r * 0.42, r * 0.68, 0.92 * Math.PI, 0.38 * Math.PI, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#713f12";
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.58, cy + r * 0.22, r * 0.12, 0, Math.PI * 2);
+      ctx.arc(cx + r * 0.56, cy + r * 0.28, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (typeInfo.id === "strawberry") {
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.72, cy - r * 0.35);
+      ctx.quadraticCurveTo(cx, cy - r * 0.55, cx + r * 0.72, cy - r * 0.35);
+      ctx.quadraticCurveTo(cx + r * 0.62, cy + r * 0.45, cx, cy + r * 0.88);
+      ctx.quadraticCurveTo(cx - r * 0.62, cy + r * 0.45, cx - r * 0.72, cy - r * 0.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fef08a";
+      const seeds = [
+        [-0.28, -0.05], [0.28, -0.05], [0, 0.12],
+        [-0.22, 0.34], [0.22, 0.34], [0, 0.58]
+      ];
+      for (const [sx, sy] of seeds) {
+        ctx.beginPath();
+        ctx.arc(cx + sx * r, cy + sy * r, r * 0.075, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#16a34a";
+      ctx.beginPath();
+      ctx.moveTo(cx - r * 0.55, cy - r * 0.38);
+      ctx.lineTo(cx, cy - r * 0.82);
+      ctx.lineTo(cx + r * 0.55, cy - r * 0.38);
+      ctx.lineTo(cx, cy - r * 0.22);
+      ctx.closePath();
+      ctx.fill();
+    } else if (typeInfo.id === "grape") {
+      const pts = [
+        [-0.36, -0.15], [0, -0.15], [0.36, -0.15],
+        [-0.2, 0.2], [0.2, 0.2], [0, 0.56]
+      ];
+      for (const [gx, gy] of pts) {
+        ctx.beginPath();
+        ctx.arc(cx + gx * r, cy + gy * r, r * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r * 0.48);
+      ctx.lineTo(cx + r * 0.15, cy - r * 0.82);
+      ctx.stroke();
+    } else if (typeInfo.id === "orange") {
+      ctx.beginPath();
+      ctx.arc(cx, cy + r * 0.06, r * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(cx - r * 0.25, cy - r * 0.2, r * 0.16, r * 0.26, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.ellipse(cx + r * 0.25, cy - r * 0.72, r * 0.3, r * 0.14, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (typeInfo.id === "watermelon") {
+      ctx.fillStyle = "#15803d";
+      ctx.beginPath();
+      ctx.arc(cx, cy - r * 0.22, r * 0.85, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ff2a55";
+      ctx.beginPath();
+      ctx.arc(cx, cy - r * 0.22, r * 0.66, 0.14 * Math.PI, 0.86 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#111827";
+      const melonSeeds = [[-0.28, 0.12], [0, 0.22], [0.28, 0.12], [-0.14, 0.34], [0.14, 0.34]];
+      for (const [mx, my] of melonSeeds) {
+        ctx.beginPath();
+        ctx.arc(cx + mx * r, cy + my * r, r * 0.075, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function draw() {
+    drawGreenArena();
+
+    if (pointerPos && !isGameOver) {
+      ctx.save();
+      ctx.strokeStyle = "#fef08a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pointerPos.x, pointerPos.y, 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (fruit && currentFruitType) {
+      const cx = (fruit.x + 0.5) * TILE_SIZE;
+      const cy = (fruit.y + 0.5) * TILE_SIZE;
+      drawVividFruit(cx, cy, TILE_SIZE * 0.48, currentFruitType);
+    }
+
+    for (let i = snake.length - 1; i >= 0; i--) {
+      const seg = snake[i];
+      const x = seg.x * TILE_SIZE + 1.5;
+      const y = seg.y * TILE_SIZE + 1.5;
+      const size = TILE_SIZE - 3;
+      const radius = i === 0 ? 6 : 4;
+
+      ctx.fillStyle = i === 0 ? "#bbf7d0" : (i % 2 === 0 ? "#4ade80" : "#22c55e");
+      ctx.strokeStyle = "#052e16";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x, y, size, size, radius);
+      ctx.fill();
+      ctx.stroke();
+
+      if (i === 0) {
+        ctx.fillStyle = "#052e16";
+        const eyeOffset = TILE_SIZE * 0.22;
+        const cx = (seg.x + 0.5) * TILE_SIZE;
+        const cy = (seg.y + 0.5) * TILE_SIZE;
+        ctx.beginPath();
+        ctx.arc(cx - eyeOffset * 0.7, cy - eyeOffset * 0.5, 2.2, 0, Math.PI * 2);
+        ctx.arc(cx + eyeOffset * 0.7, cy - eyeOffset * 0.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function loop(now) {
+    if (!isGameOver && now - lastStepTime >= stepIntervalMs) {
+      lastStepTime = now;
+      step();
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  restartBtn.addEventListener("click", resetGame);
+
+  resetGame();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
+"""
+
+components.html(GAME_HTML, height=620, scrolling=False)
