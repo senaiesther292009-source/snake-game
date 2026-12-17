@@ -565,8 +565,8 @@ GAME_HTML = r"""<!DOCTYPE html>
       const size = TILE_SIZE - 3;
       const radius = i === 0 ? 6 : 4;
 
-      ctx.fillStyle = i === 0 ? "#bbf7d0" : (i % 2 === 0 ? "#4ade80" : "#22c55e");
-      ctx.strokeStyle = "#052e16";
+      ctx.fillStyle = i === 0 ? "#b45309" : (i % 2 === 0 ? "#92400e" : "#78350f");
+      ctx.strokeStyle = "#451a03";
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.roundRect(x, y, size, size, radius);
@@ -574,7 +574,7 @@ GAME_HTML = r"""<!DOCTYPE html>
       ctx.stroke();
 
       if (i === 0) {
-        ctx.fillStyle = "#052e16";
+        ctx.fillStyle = "#fef3c7";
         const eyeOffset = TILE_SIZE * 0.22;
         const cx = (seg.x + 0.5) * TILE_SIZE;
         const cy = (seg.y + 0.5) * TILE_SIZE;
